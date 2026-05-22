@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="id">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ETS2 Telolet</title>
+
+  <style>
+    body {
+      margin: 0;
+      background: #111;
+      color: white;
+      font-family: Arial;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      height: 100vh;
+    }
+
+    .container {
+      text-align: center;
+    }
+
+    h1 {
+      color: #ff6600;
+      margin-bottom: 25px;
+    }
+
+    /* TAMPILAN BARU UNTUK INPUT IP */
+    .ip-box-container {
+      margin-bottom: 35px;
+      display: flex;
+      justify-content: center;
+      gap: 10px;
+    }
+
+    .ip-input {
+      width: 180px;
+      padding: 12px;
+      border: 2px solid #ff6600;
+      border-radius: 12px;
+      background: #222;
+      color: white;
+      font-size: 16px;
+      text-align: center;
+      outline: none;
+    }
+
+    .connect-btn {
+      padding: 12px 20px;
+      border: none;
+      border-radius: 12px;
+      background: #ff6600;
+      color: white;
+      font-size: 16px;
+      font-weight: bold;
+      cursor: pointer;
+      transition: 0.2s;
+    }
+
+    .connect-btn:active {
+      transform: scale(0.95);
+    }
+
+    /* STATUS KONEKSI INDIKATOR */
+    #statusText {
+      font-size: 14px;
+      margin-bottom: 20px;
+      color: #ff3333;
+    }
+
+    /* TOMBOL UTAMA HORN */
+    #hornBtn {
+      width: 280px;
+      height: 120px;
+      border: none;
+      border-radius: 25px;
+      font-size: 35px;
+      font-weight: bold;
+      cursor: pointer;
+      background: #555; /* Warna abu-abu saat terputus agar tahu belum siap */
+      color: white;
+      transition: 0.2s;
+      pointer-events: none; /* Tidak bisa diklik sebelum connect */
+    }
+
+    #hornBtn.ready {
+      background: #ff6600; /* Berubah oranye kalau sudah terhubung */
+      pointer-events: auto;
+    }
+
+    #hornBtn:active {
+      transform: scale(0.95);
+    }
+
+    .active {
+      box-shadow: 0 0 30px #ff6600;
+    }
+  </style>
+</head>
+
+<body>
+
+<div class="container">
+  <h1>ETS2 TELOLET</h1>
+
+  <!-- KOTAK INPUT IP PADA UI -->
+  <div class="ip-box-container">
+    <input type="text" id="ipInput" class="ip-input" placeholder="Masukkan IP PC">
+    <button class="connect-btn" onclick="manualConnect()">Connect</button>
+  </div>
+
+  <div id="statusText">Status: TERPUTUS</div>
+
+  <button id="hornBtn" onclick="toggleHorn()">
+    HORN OFF
+  </button>
+</div>
+
+<script>
+let socket;
+let hornOn = false;
+
+// Mengambil IP yang tersimpan sebelumnya saat web pertama kali dibuka
+window.onload = () => {
+  const savedIp = localStorage.getItem("ets2_pc_ip");
+  const ipInput = document.getElementById("ipInput");
+  
+  if (savedIp) {
+    ipInput.value = savedIp;
+    connectSocket(savedIp); // Langsung otomatis coba hubungkan ke IP lama
+  } else {
+    // Jika tidak ada data tersimpan, default ke IP lokal perangkat saat ini
+    ipInput.value = window.location.hostname || "192.168.1.X";
+  }
+};
+
+function connectSocket(targetIp) {
+  // Tutup koneksi lama jika ada sebelum membuat yang baru
+  if (socket) {
+    socket.close();
+  }
+
+  const statusText = document.getElementById("statusText");
+  const btn = document.getElementById("hornBtn");
+
+  statusText.innerHTML = "Status: MENGHUBUNGKAN...";
+  statusText.style.color = "#ffaa00";
+
+  socket = new WebSocket(`ws://${targetIp}:8765`);
+
+  socket.onopen = () => {
+    console.log("CONNECTED TO: " + targetIp);
+    statusText.innerHTML = "Status: TERHUBUNG KE PC ✔";
+    statusText.style.color = "#00ff00";
+    btn.classList.add("ready"); // Tombol klakson berubah oranye & bisa diklik
+  };
+
+  // Jika durasi 3 menit habis di Python, tombol di HP otomatis balik ke OFF
+  socket.onmessage = (event) => {
+    if (event.data === "OFF") {
+      setHornState(false);
+    }
+  };
+
+  socket.onerror = () => {
+    console.error("Gagal terhubung!");
+  };
+  
+  socket.onclose = () => {
+    statusText.innerHTML = "Status: TERPUTUS (Cek Python / IP)";
+    statusText.style.color = "#ff3333";
+    btn.classList.remove("ready");
+    setHornState(false);
+  };
+}
+
+// Fungsi tombol manual Connect dari UI
+function manualConnect() {
+  const ipValue = document.getElementById("ipInput").value.trim();
+  if (ipValue) {
+    localStorage.setItem("ets2_pc_ip", ipValue); // Simpan IP baru ke memori browser
+    connectSocket(ipValue);
+  } else {
+    alert("Masukkan alamat IP PC kamu terlebih dahulu!");
+  }
+}
+
+// Fungsi mengubah tampilan tombol klakson
+function setHornState(isOn) {
+  hornOn = isOn;
+  const btn = document.getElementById("hornBtn");
+  if (hornOn) {
+    btn.innerHTML = "HORN ON";
+    btn.classList.add("active");
+  } else {
+    btn.innerHTML = "HORN OFF";
+    btn.classList.remove("active");
+  }
+}
+
+function toggleHorn() {
+  if (socket && socket.readyState === WebSocket.OPEN) {
+    socket.send("TOGGLE_N");
+    setHornState(!hornOn);
+  } else {
+    alert("Koneksi ke PC terputus! Pastikan Python sudah jalan.");
+  }
+}
+</script>
+
+</body>
+</html>
